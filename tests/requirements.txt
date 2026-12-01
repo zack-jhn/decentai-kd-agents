@@ -1,0 +1,12 @@
+# What the tests need beside every agent's own pins (agents/*/requirements.txt).
+pytest>=8
+pytest-timeout>=2
+pytest-xdist>=3
+pyyaml>=6
+jsonschema>=4.21
+requests>=2.31
+pillow>=12
+python-pptx>=1.0
+zxing-cpp>=2.2
+numpy
+segno>=1.6

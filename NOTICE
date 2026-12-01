@@ -1,0 +1,28 @@
+KD Agents
+
+This repository includes software from DecentAI Agents
+(https://github.com/decentai-io/decentai-official-agents, commit dc14478),
+Copyright 2026 The DecentAI Authors, licensed under the Apache License, Version 2.0 (see LICENSE):
+
+  standard/                                   program.py modified: a call is recorded, and answered, under one lock
+  publish/build.py                            modified: catalog id and name
+  publish/build.sh
+  tests/harness.py
+  tests/conftest.py
+  tests/web_stub.py
+  tests/test_secret_declarations.py
+  tests/test_standard_library.py
+  agents/web_tools/tools/fetch.py
+  agents/web_tools/tools/page_text.py
+  agents/web_tools/requirements.txt
+  agents/workbench/requirements.txt
+
+agents/workbench/tools/running.py is original to this repository, and follows the resource limits, clean
+environment and not-dumpable guard of that repository's agents/code_runner/tools/workspace.py.
+
+Fonts, carried unchanged in agents/diagrams/fonts/, agents/logo/fonts/ and agents/qr/fonts/, each with its
+licence beside it:
+
+  Lato-Regular.ttf, Lato-Bold.ttf             Copyright (c) 2010-2011 Lukasz Dziedzic, SIL Open Font License 1.1
+  DejaVuSans.ttf, DejaVuSans-Bold.ttf         Copyright (c) 2003 Bitstream, Inc.; DejaVu changes in the public
+                                              domain; Bitstream Vera licence

@@ -1,0 +1,222 @@
+schema: 3
+agent:
+  id: slides
+  name: Slides
+  version: "0.1.2"
+  description: >
+    A presentation built as a PowerPoint file. You give what each slide says and its layout: bullets, two
+    columns, big numbers, steps, a quote, a table, a chart, a picture. The agent designs the deck: a cover, a
+    consistent theme, text sized to fit, real editable charts and tables, speaker notes. The file is a standard .pptx, the format
+    PowerPoint, Keynote and Google Slides read. It also reads a deck brought into the chat, to summarise it or remake it.
+  instructions: >
+    Use this agent when the person wants a presentation, a deck, slides or a pitch, or hands over a .pptx to
+    summarise or improve. You write the deck; this agent designs and builds it. Plan before you call: who is the
+    audience, what is the one thing they should leave with, and what are the three to five points that carry
+    it. Then write slides the way a good presenter does. Each slide makes one point, and its title says that
+    point as a short sentence ("Revenue grew every quarter"), not a label ("Revenue"). Keep text short: three
+    to five bullets of a line each, never paragraphs; what the presenter will say goes in notes, which every
+    content slide should have. Choose the layout that fits the content, and vary them: numbers for one to four
+    headline figures; chart when there are figures to compare, with a few bullets beside it saying what to see;
+    two_columns for a comparison such as before and after; steps for a process of two to five stages; table
+    for a small grid of facts; quote for a customer's or an expert's words; image for a picture the person
+    brought into the chat or another agent made, such as a diagram; section to open each part of a longer
+    deck; text only when a short passage must be read as written; closing to end. Do not make every slide
+    bullets. The cover is made from the deck's title, subtitle, author and date: do not add a title slide
+    yourself. A talk of ten minutes is about eight to twelve slides. Use only facts and figures the person gave,
+    a file or record of the chat holds, or another agent returned: never invent numbers, quotes or names to fill
+    a slide, and ask for what is missing. Themes: paper (white, blue), midnight (dark), forest (cream, green),
+    sunset (warm, coral), royal (white, purple), mono (black and white); accent takes a brand colour as
+    #RRGGBB. A result may carry warnings, each naming a slide with too much text: shorten or split that slide
+    and make the deck again before handing it over. To work on a deck the person brought, call slides_read
+    first, then make a new deck from what it holds: this agent does not edit a file in place. Any language
+    and script can be used; right-to-left text is set right to left. The file is handed to the person with your
+    answer: name it, say in a line or two what the deck covers, and never write a link or an address for it.
+  examples:
+    - title: A deck from notes
+      prompt: "Make a 10-slide deck for our board: revenue was 420k, 480k, 455k and 610k over the four quarters, we went from 5 to 12 people, shipped the Atlas 9 robot and signed 48 warehouses. Next year we want to open a second site."
+    - title: A pitch
+      prompt: "Build a pitch deck for my coffee cart, Third Wave: the problem, what we sell, the three steps to open a second cart, and what we need. Use the sunset theme."
+    - title: Teach something
+      prompt: "Create a short lesson deck explaining how vaccines work for high-school students, with speaker notes."
+    - title: Summarise a deck
+      prompt: "Read the presentation I attached and give me a one-paragraph summary of each section."
+    - title: Remake a deck
+      prompt: "The attached deck is too wordy. Rebuild it with half the text, a chart where there are numbers, and the midnight theme."
+  tags: [slides, presentation, powerpoint, documents, design]
+network: {hosts: []}
+functions:
+  - id: slides_make
+    name: Make a Presentation
+    description: >
+      A deck built from its slides and handed to the chat as a .pptx file, 16:9. title, subtitle, author and
+      date make the cover. Each slide has a layout and a title, and what its layout holds: bullets (bullets, one
+      to eight); text (text, lines apart for paragraphs); two_columns (left and right, each a heading and
+      bullets or text); numbers (numbers, one to four, each a value such as "42%" and a label); steps (steps,
+      two to five, each a title and a text); quote (quote, by); table (columns, rows of cells as text, ten rows
+      and six columns at most); chart (chart: kind bar, horizontal_bar, stacked_bar, line, pie or donut,
+      categories, series of numbers, unit_prefix, unit_suffix; and bullets or text to stand beside it); image
+      (image, a picture file of the chat; caption; bullets or text beside it); section (a divider, numbered);
+      closing (lines, such as contact details). Any slide may carry notes for the speaker and a subtitle.
+      theme is paper, midnight, forest, sunset, royal or mono; accent is a brand colour; footer is a line at
+      the foot of every slide. Up to 40 slides. Returns the file, the number of slides, and warnings naming any
+      slide whose text had to be set small or does not fit.
+    level: 0
+    timeout_seconds: 180
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [title, slides]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 140}
+        subtitle: {type: string, maxLength: 200}
+        author: {type: string, maxLength: 80}
+        date: {type: string, maxLength: 40}
+        theme: {type: string, enum: [paper, midnight, forest, sunset, royal, mono], default: paper}
+        accent: {type: string, pattern: '^#[0-9A-Fa-f]{6}$'}
+        footer: {type: string, maxLength: 80}
+        cover: {type: boolean, default: true}
+        name: {type: string, maxLength: 48}
+        slides:
+          type: array
+          minItems: 1
+          maxItems: 40
+          items:
+            type: object
+            additionalProperties: false
+            required: [layout]
+            properties:
+              layout:
+                type: string
+                enum: [section, bullets, text, two_columns, numbers, steps, quote, table, chart, image, closing]
+              title: {type: string, maxLength: 140}
+              subtitle: {type: string, maxLength: 200}
+              notes: {type: string, maxLength: 3000}
+              bullets: &bullets
+                type: array
+                maxItems: 8
+                items: {type: string, maxLength: 260}
+              text: {type: string, maxLength: 1500}
+              left: &column
+                type: object
+                additionalProperties: false
+                properties:
+                  heading: {type: string, maxLength: 70}
+                  bullets: *bullets
+                  text: {type: string, maxLength: 700}
+              right: *column
+              numbers:
+                type: array
+                maxItems: 4
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [value]
+                  properties:
+                    value: {type: string, minLength: 1, maxLength: 16}
+                    label: {type: string, maxLength: 110}
+              steps:
+                type: array
+                maxItems: 5
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [title]
+                  properties:
+                    title: {type: string, minLength: 1, maxLength: 70}
+                    text: {type: string, maxLength: 220}
+              quote: {type: string, maxLength: 500}
+              by: {type: string, maxLength: 120}
+              columns:
+                type: array
+                maxItems: 6
+                items: {type: string, maxLength: 50}
+              rows:
+                type: array
+                maxItems: 10
+                items:
+                  type: array
+                  maxItems: 6
+                  items: {type: string, maxLength: 160}
+              chart:
+                type: object
+                additionalProperties: false
+                required: [categories, series]
+                properties:
+                  kind: {type: string, enum: [bar, horizontal_bar, stacked_bar, line, pie, donut], default: bar}
+                  categories:
+                    type: array
+                    minItems: 1
+                    maxItems: 20
+                    items: {type: string, maxLength: 50}
+                  series:
+                    type: array
+                    minItems: 1
+                    maxItems: 6
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [values]
+                      properties:
+                        name: {type: string, maxLength: 50}
+                        values:
+                          type: array
+                          minItems: 1
+                          maxItems: 20
+                          items: {type: number}
+                  unit_prefix: {type: string, maxLength: 6}
+                  unit_suffix: {type: string, maxLength: 8}
+                  values_shown: {type: boolean}
+              image: {type: string, maxLength: 500}
+              caption: {type: string, maxLength: 160}
+              lines:
+                type: array
+                maxItems: 4
+                items: {type: string, maxLength: 120}
+    outputs:
+      type: object
+      required: [file, filename, format, slides, theme, layouts, bytes]
+      properties:
+        file: {type: string}
+        filename: {type: string}
+        format: {type: string}
+        slides: {type: integer}
+        theme: {type: string}
+        layouts: {type: array, items: {type: string}}
+        bytes: {type: integer}
+        warnings: {type: array, items: {type: string}}
+  - id: slides_read
+    name: Read a Presentation
+    description: >
+      A .pptx file of the chat read back as text: for each slide its number, its title, what its text boxes,
+      tables and charts say, how many pictures it holds, and its speaker notes. For summarising a deck, checking
+      it, or remaking it with slides_make. Reads up to 300 slides; a longer deck's result says it was cut.
+    level: 0
+    timeout_seconds: 120
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [file]
+      properties:
+        file: {type: string, minLength: 1, maxLength: 500}
+    outputs:
+      type: object
+      required: [filename, bytes, slides, count, shape]
+      properties:
+        filename: {type: string}
+        bytes: {type: integer}
+        count: {type: integer}
+        shape: {type: string}
+        truncated: {type: boolean}
+        slides:
+          type: array
+          items:
+            type: object
+            required: [slide, title, text]
+            properties:
+              slide: {type: integer}
+              title: {type: string}
+              text: {type: array, items: {type: string}}
+              notes: {type: string}
+              tables: {type: integer}
+              charts: {type: integer}
+              pictures: {type: integer}

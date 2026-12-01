@@ -1,0 +1,523 @@
+schema: 3
+agent:
+  id: workbench
+  name: Workbench
+  version: "0.1.1"
+  description: >
+    A place to do real work with code and files: a workspace folder that stays between calls, files written and edited
+    exactly as given, and commands run exactly as given, with their real output. The workspace is saved to your own
+    records after every change, so it is still there in a new chat.
+  instructions: >
+    Use this agent to write code, run it, and work with files across several steps. Nothing in it thinks: it writes the
+    text you give and runs the command you give, word for word, so say exactly what you mean. A workspace is a folder
+    named by workspace (default main); every function takes it, and opens or restores it by itself. Start a task with
+    workspace_open: it says what the workspace holds and which commands the sandbox has (tools, missing_tools). Paths are
+    relative to the workspace. Write files with files_write, change them with files_edit (old must match the file
+    exactly: read it first), run with shell_run, and read results with files_read rather than printing whole files. Never
+    state a number, a result or a file's contents you did not read from a result: report what output says, and when
+    output_truncated is true read the log it names. exit_code 0 is success; anything else failed, and its output says
+    why: fix and run again, the files are still there. A command has no network unless hosts names the sites it needs
+    (pypi.org and files.pythonhosted.org for pip install): the person is shown the command and the sites and must allow
+    them, so ask for network only when the task needs it. Commands have about 640 MB of memory, and shell_run ends one
+    after timeout_seconds (default 120, at most 900): start a longer one with shell_start and look in with shell_check.
+    Hand finished files to the person with files_give; bring the files they attached into the workspace with files_take.
+    Every change is saved by itself: when a result says unsaved_changes true, say so and call workspace_save. A workspace
+    is restored from its snapshot when the agent's process was ended, which happens after 12 minutes with no call:
+    installed packages, caches and running jobs are not part of a snapshot and are gone then. Never delete a workspace
+    unless the person asked for exactly that.
+  examples:
+    - title: Write and run
+      prompt: Write a Python script that prints the first 20 prime numbers, run it, and show me the output.
+    - title: Work on a file
+      prompt: Bring the CSV I attached into a workspace called sales, total it by month, and give me the result as a file.
+    - {title: Carry on later, prompt: Open my sales workspace and show me what is in it.}
+    - title: A project in steps
+      prompt: 'In a workspace called ledger, build a small Python package with tests, run the tests, and fix what fails.'
+  tags: [code, files, shell, python, workspace]
+network: {hosts: []}
+resources:
+  data:
+    - id: workspace
+      label: Workspace
+      description: One workspace, its name, when it was last saved, and where its snapshot's parts are.
+      binding: {cardinality: many, required: false}
+      fields:
+        - {name: name, label: Name, type: string, storage: keys, required: true}
+        - {name: saved_at, label: Saved at, type: string, storage: keys, required: false}
+        - {name: files, label: Files, type: number, storage: keys, required: false}
+        - {name: bytes, label: Size in bytes, type: number, storage: keys, required: false}
+        - {name: snapshot, label: Snapshot, type: object, storage: values, required: false}
+  files:
+    - id: snapshot_part
+      label: Workspace snapshot part
+      description: >
+        One part of a workspace's saved snapshot, a zip cut into parts of at most 7 MB. A workspace's record names its
+        parts in order, with the checksum of the whole.
+      binding: {cardinality: many, required: false}
+      constraints: {max_size_mb: 8}
+functions:
+  - id: workspace_open
+    name: Open a Workspace
+    description: >
+      Open a workspace by name, making it when it is new and restoring it from its saved snapshot when its folder is not
+      there. Says whether it was created or restored, how much it holds, its top-level entries, and which commands the
+      sandbox has (tools) and lacks (missing_tools). Safe to call again: an open workspace is left as it is.
+    level: 1
+    timeout_seconds: 300
+    calls: ['record.list:workspace', 'record.read:workspace', 'record.read:snapshot_part', 'record.create:workspace']
+    inputs:
+      type: object
+      additionalProperties: false
+      properties:
+        workspace: &workspace {type: string, minLength: 1, maxLength: 40, default: main}
+    outputs:
+      type: object
+      required: [workspace, created, restored, files, bytes, top, python, shell, tools, missing_tools]
+      properties:
+        workspace: {type: string}
+        created: {type: boolean}
+        restored: {type: boolean}
+        files: {type: integer}
+        bytes: {type: integer}
+        top: {type: array, items: {type: string}}
+        python: {type: string}
+        shell: {type: string}
+        tools: {type: array, items: {type: string}}
+        missing_tools: {type: array, items: {type: string}}
+        saved_at: {type: string}
+  - id: workspace_save
+    name: Save a Workspace
+    description: >
+      Save the workspace's snapshot now, whatever its size, and delete the parts of earlier snapshots. Every change
+      is saved by itself already, except in a workspace larger than 64 MB, which is saved only here; a save made
+      after a change deletes nothing, so the parts it replaced stay in the person's records until this is called. A
+      deployment may ask the person before each part is deleted. A snapshot larger than one file record is cut into parts and
+      put back together, checked against its checksum, when the workspace is restored. What a snapshot leaves out is named
+      in left_out: caches, node_modules, virtual environments and links.
+    level: 1
+    timeout_seconds: 600
+    calls:
+      - record.list:workspace
+      - record.read:workspace
+      - record.read:snapshot_part
+      - record.create:snapshot_part
+      - record.create:workspace
+      - record.update:workspace
+      - record.delete:snapshot_part
+    inputs:
+      type: object
+      additionalProperties: false
+      properties: {workspace: *workspace}
+    outputs:
+      type: object
+      required: [workspace, files, bytes, saved, unsaved_changes]
+      properties: &saved
+        workspace: {type: string}
+        files: {type: integer}
+        bytes: {type: integer}
+        saved: {type: boolean}
+        unsaved_changes: {type: boolean}
+        saved_at: {type: string}
+        parts: {type: integer}
+        snapshot_bytes: {type: integer}
+        left_out: {type: array, items: {type: string}}
+        save_note: {type: string}
+  - id: workspace_list
+    name: List Workspaces
+    description: The person's workspaces, by name, with when each was last saved, how much it holds, and whether it is open now.
+    level: 0
+    timeout_seconds: 30
+    calls: ['record.list:workspace']
+    inputs: {type: object, additionalProperties: false, properties: {}}
+    outputs:
+      type: object
+      required: [workspaces, count]
+      properties:
+        count: {type: integer}
+        workspaces:
+          type: array
+          items:
+            type: object
+            required: [workspace, open, files, bytes]
+            properties:
+              workspace: {type: string}
+              open: {type: boolean}
+              files: {type: integer}
+              bytes: {type: integer}
+              saved_at: {type: string}
+  - id: workspace_delete
+    name: Delete a Workspace
+    description: >
+      Delete a workspace for good, its files, its saved snapshot and its record, after asking the person, who must
+      choose to delete it: with no answer it is kept. Its running jobs are ended. It cannot be brought back.
+    level: 2
+    timeout_seconds: 120
+    calls: [chat, 'record.list:workspace', 'record.read:workspace', 'record.delete:workspace', 'record.delete:snapshot_part']
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [workspace]
+      properties: {workspace: {type: string, minLength: 1, maxLength: 40}}
+    outputs:
+      type: object
+      required: [workspace, deleted]
+      properties:
+        workspace: {type: string}
+        deleted: {type: boolean}
+        parts_deleted: {type: integer}
+        note: {type: string}
+  - id: files_write
+    name: Write a File
+    description: >
+      Create a file, or replace one, with exactly the text given: nothing is added, reformatted or checked. Folders on
+      the way are made. append adds to the end of the file instead of replacing it, which is how a text longer than one
+      call carries (500,000 characters) is written in turns. executable marks it as a program. Text is written as UTF-8.
+    level: 1
+    timeout_seconds: 120
+    calls: &opens_and_saves
+      - record.list:workspace
+      - record.read:workspace
+      - record.read:snapshot_part
+      - record.create:snapshot_part
+      - record.create:workspace
+      - record.update:workspace
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [path, content]
+      properties:
+        workspace: *workspace
+        path: &path {type: string, minLength: 1, maxLength: 500}
+        content: {type: string, maxLength: 500000}
+        append: {type: boolean, default: false}
+        executable: {type: boolean, default: false}
+    outputs:
+      type: object
+      required: [workspace, path, bytes, lines, created, appended, saved, unsaved_changes]
+      properties:
+        <<: *saved
+        path: {type: string}
+        lines: {type: integer}
+        created: {type: boolean}
+        appended: {type: boolean}
+  - id: files_edit
+    name: Edit a File
+    description: >
+      Replace one piece of a text file's text with another, both given exactly. old must be in the file word for word,
+      spaces and line breaks included, and once only: when it is there several times nothing is changed and the answer
+      says where, unless replace_all is true. Nothing else in the file is touched. at_lines says where the changes were.
+    level: 1
+    timeout_seconds: 120
+    calls: *opens_and_saves
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [path, old, new]
+      properties:
+        workspace: *workspace
+        path: *path
+        old: {type: string, minLength: 1, maxLength: 200000}
+        new: {type: string, maxLength: 200000}
+        replace_all: {type: boolean, default: false}
+    outputs:
+      type: object
+      required: [workspace, path, replacements, at_lines, bytes, saved, unsaved_changes]
+      properties:
+        <<: *saved
+        path: {type: string}
+        replacements: {type: integer}
+        at_lines: {type: array, items: {type: integer}}
+  - id: files_take
+    name: Bring Files In
+    description: >
+      Copy files of the chat, such as ones the person attached, into the workspace under their own names, in the folder
+      into names (the workspace's top when left out). A file already there is not replaced unless overwrite is true.
+    level: 1
+    timeout_seconds: 120
+    calls: *opens_and_saves
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [files]
+      properties:
+        workspace: *workspace
+        files: {type: array, minItems: 1, maxItems: 20, items: {type: string}}
+        into: {type: string, maxLength: 300}
+        overwrite: {type: boolean, default: false}
+    outputs:
+      type: object
+      required: [workspace, taken, count, saved, unsaved_changes]
+      properties:
+        <<: *saved
+        count: {type: integer}
+        taken:
+          type: array
+          items:
+            type: object
+            required: [path, bytes]
+            properties: {path: {type: string}, bytes: {type: integer}}
+  - id: files_read
+    name: Read a File
+    description: >
+      A text file's lines from from_line, at most max_lines (400 unless said, 2,000 at most), with total_lines. When
+      truncated is true, read on from next_line. A file that is not text is not read: hand it over with files_give. Logs
+      of commands are read the same way, by the path a command's result names.
+    level: 0
+    timeout_seconds: 120
+    calls: &opens ['record.list:workspace', 'record.read:workspace', 'record.read:snapshot_part']
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [path]
+      properties:
+        workspace: *workspace
+        path: *path
+        from_line: {type: integer, minimum: 1, default: 1}
+        max_lines: {type: integer, minimum: 1, maximum: 2000, default: 400}
+    outputs:
+      type: object
+      required: [workspace, path, content, from_line, lines, total_lines, truncated, bytes]
+      properties:
+        workspace: {type: string}
+        path: {type: string}
+        content: {type: string}
+        from_line: {type: integer}
+        lines: {type: integer}
+        total_lines: {type: integer}
+        truncated: {type: boolean}
+        next_line: {type: integer}
+        bytes: {type: integer}
+  - id: files_list
+    name: List Files
+    description: >
+      What a folder of the workspace holds, depth levels down (2 unless said), at most limit entries, each with its type
+      and size; and the count of files, folders and bytes of everything under it. path is the workspace's top when left
+      out.
+    level: 0
+    timeout_seconds: 120
+    calls: *opens
+    inputs:
+      type: object
+      additionalProperties: false
+      properties:
+        workspace: *workspace
+        path: {type: string, maxLength: 500}
+        depth: {type: integer, minimum: 1, maximum: 10, default: 2}
+        limit: {type: integer, minimum: 1, maximum: 1000, default: 300}
+    outputs:
+      type: object
+      required: [workspace, path, entries, truncated, files, folders, bytes]
+      properties:
+        workspace: {type: string}
+        path: {type: string}
+        truncated: {type: boolean}
+        files: {type: integer}
+        folders: {type: integer}
+        bytes: {type: integer}
+        entries:
+          type: array
+          items:
+            type: object
+            required: [path, type]
+            properties: {path: {type: string}, type: {type: string}, bytes: {type: integer}}
+  - id: files_find
+    name: Search Files
+    description: >
+      Lines of the workspace's text files that match pattern, a regular expression, or the text itself when literal is
+      true: each with its file, line number and the line. path narrows to a folder or one file, glob to names such as
+      *.py. names_only matches file paths instead of their contents. Caches, node_modules and virtual environments are
+      not searched, nor are files over 2 MB.
+    level: 0
+    timeout_seconds: 120
+    calls: *opens
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [pattern]
+      properties:
+        workspace: *workspace
+        pattern: {type: string, minLength: 1, maxLength: 500}
+        literal: {type: boolean, default: false}
+        ignore_case: {type: boolean, default: false}
+        path: {type: string, maxLength: 500}
+        glob: {type: string, maxLength: 200}
+        names_only: {type: boolean, default: false}
+        max_matches: {type: integer, minimum: 1, maximum: 500, default: 100}
+    outputs:
+      type: object
+      required: [workspace, matches, count, truncated, files_searched]
+      properties:
+        workspace: {type: string}
+        count: {type: integer}
+        truncated: {type: boolean}
+        files_searched: {type: integer}
+        skipped: {type: integer}
+        note: {type: string}
+        matches:
+          type: array
+          items:
+            type: object
+            required: [path]
+            properties: {path: {type: string}, line: {type: integer}, text: {type: string}}
+  - id: files_give
+    name: Hand Files to the Chat
+    description: >
+      Hand up to 10 of the workspace's files to the person as files of the chat. A folder is handed over as one zip. A
+      file larger than a chat file can be (8 MB less 64 KB) is not handed over, and not_returned says so with its size.
+    level: 0
+    timeout_seconds: 120
+    calls: *opens
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [paths]
+      properties:
+        workspace: *workspace
+        paths: {type: array, minItems: 1, maxItems: 10, items: {type: string, minLength: 1, maxLength: 500}}
+    outputs:
+      type: object
+      required: [workspace, files, count]
+      properties:
+        workspace: {type: string}
+        count: {type: integer}
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, file_ref, filename, bytes]
+            properties: {path: {type: string}, file_ref: {type: string}, filename: {type: string}, bytes: {type: integer}}
+        not_returned:
+          type: array
+          items:
+            type: object
+            required: [path, why]
+            properties: {path: {type: string}, why: {type: string}}
+  - id: shell_run
+    name: Run a Command
+    description: >
+      Run one shell command in the workspace's folder, exactly as given, and wait for it: its exit_code, what it printed
+      (output: the beginning and the end when it is long, the whole in log), how long it took, and the files it created,
+      modified and deleted (changed). It is ended, with everything it started, after timeout_seconds (120 unless said,
+      900 at most). It has about 640 MB of memory and no network, unless hosts names the sites it needs: the person is
+      then shown the command and the sites, and it runs only if they allow them. stdin is fed to the command. One command
+      or write at a time in a workspace; reading goes on beside it. What a command leaves running ends with it: use
+      shell_start for that.
+    level: 2
+    timeout_seconds: 1000
+    calls:
+      - network.open
+      - record.list:workspace
+      - record.read:workspace
+      - record.read:snapshot_part
+      - record.create:snapshot_part
+      - record.create:workspace
+      - record.update:workspace
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [command]
+      properties:
+        workspace: *workspace
+        command: {type: string, minLength: 1, maxLength: 100000}
+        timeout_seconds: {type: integer, minimum: 1, maximum: 900, default: 120}
+        hosts: {type: array, maxItems: 10, items: {type: string, minLength: 3, maxLength: 200}}
+        purpose: {type: string, maxLength: 500}
+        stdin: {type: string, maxLength: 200000}
+    outputs:
+      type: object
+      required: [workspace, exit_code, timed_out, seconds, output, output_bytes, output_truncated, log, changed, saved,
+                 unsaved_changes]
+      properties:
+        <<: *saved
+        exit_code: {type: integer}
+        timed_out: {type: boolean}
+        seconds: {type: number}
+        output: {type: string}
+        output_bytes: {type: integer}
+        output_truncated: {type: boolean}
+        log: {type: string}
+        changed: &changed
+          type: object
+          required: [created, modified, deleted]
+          properties:
+            created: {type: array, items: {type: string}}
+            modified: {type: array, items: {type: string}}
+            deleted: {type: array, items: {type: string}}
+            more: {type: integer}
+        hosts_opened: {type: array, items: {type: string}}
+        note: {type: string}
+  - id: shell_start
+    name: Start a Long Command
+    description: >
+      Start a shell command in the workspace's folder and answer at once with a job, leaving it running: for what takes
+      longer than shell_run waits. At most 4 jobs at a time, an hour each. A job has no network, and ends with this
+      agent's process when nothing calls the agent for 12 minutes: look in with shell_check before then. What it prints
+      goes to its log.
+    level: 2
+    timeout_seconds: 300
+    calls: *opens
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [command]
+      properties:
+        workspace: *workspace
+        command: {type: string, minLength: 1, maxLength: 100000}
+    outputs:
+      type: object
+      required: [job, workspace, running, log]
+      properties:
+        job: {type: string}
+        workspace: {type: string}
+        running: {type: boolean}
+        log: {type: string}
+        note: {type: string}
+  - id: shell_check
+    name: Check a Job
+    description: >
+      Where a job stands: still running, with what it has printed so far, or ended, with its exit_code and the files it
+      changed. wait_seconds waits that long for it to end before answering (60 at most). The first check after it ends
+      saves the workspace with what it made.
+    level: 1
+    timeout_seconds: 300
+    calls: &saves
+      - record.read:workspace
+      - record.create:snapshot_part
+      - record.create:workspace
+      - record.update:workspace
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [job]
+      properties:
+        job: {type: string, minLength: 1, maxLength: 40}
+        wait_seconds: {type: integer, minimum: 0, maximum: 60, default: 0}
+    outputs: &job
+      type: object
+      required: [job, workspace, running, seconds, output, output_bytes, output_truncated, log]
+      properties:
+        <<: *saved
+        job: {type: string}
+        running: {type: boolean}
+        seconds: {type: number}
+        output: {type: string}
+        output_bytes: {type: integer}
+        output_truncated: {type: boolean}
+        log: {type: string}
+        exit_code: {type: integer}
+        stopped: {type: boolean}
+        changed: *changed
+  - id: shell_stop
+    name: Stop a Job
+    description: >
+      End a job and everything it started, and answer with how it stood: what it printed, and the files it changed. The
+      workspace is saved with what it made. A job that has ended already is answered the same way.
+    level: 1
+    timeout_seconds: 300
+    calls: *saves
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [job]
+      properties: {job: {type: string, minLength: 1, maxLength: 40}}
+    outputs: *job

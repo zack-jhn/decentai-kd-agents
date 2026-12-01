@@ -1,0 +1,195 @@
+schema: 3
+agent:
+  id: logo
+  name: Logo
+  version: "0.2.3"
+  description: >
+    A logo designed for the name and drawn in the agent itself. The assistant designs original marks as vector
+    drawings, shows several concepts on one sheet, and the one you choose is painted as a PNG with a transparent
+    background, or handed over as SVG. There are ready-made styles too, for when a plain monogram or wordmark is
+    all that is wanted. No image service, no key, and the same design always gives the same file.
+  instructions: >
+    Use this agent when the person wants a logo, a brand mark, an icon or a wordmark. You are the designer: this
+    agent paints what you design. For anything beyond a plain monogram, design it yourself. Think first about what
+    the name means, what the organisation does and what it should feel like, then design four to six concepts that
+    differ in idea, not only in colour: a symbol drawn from the name's meaning, a letterform built from geometry,
+    negative space that hides a second shape, an abstract mark that suggests motion or structure, an emblem, a
+    wordmark with one unexpected letter. Avoid the obvious: no initials dropped in a circle unless they asked for
+    that. Write each as SVG and call logo_concepts with all of them, each with a short title; show the person the
+    sheet and say in a line what each idea is. When they choose, refine that one and call logo_draw. Write SVG the
+    agent paints: a viewBox such as 0 0 512 512; path, rect, circle, ellipse, line, polyline, polygon and g;
+    fill, stroke, opacity, fill-rule, transform; linearGradient and radialGradient in defs. It does not paint
+    filters, masks, clip paths, patterns, images, use, style sheets or tspan: a result names anything left out, and
+    you redraw the idea without it. Keep a mark simple enough to read at 32 pixels: few shapes, strong silhouette,
+    two or three colours, generous space around it. Draw distinctive letters as paths; text elements are
+    drawn upright in the agent's own plain font, which has Latin, Greek, Cyrillic, Arabic and Hebrew letters. Keep the background transparent unless asked. Never copy
+    an existing company's logo or a known character, and say that checking a design against existing trademarks is
+    for the person to do. logo_options and logo_make are ready-made templates needing no design: use them only
+    when the person wants something quick and plain. The files a call made are handed to the person with your
+    answer: name them, and never write a link or an address for one.
+  examples:
+    - title: Design concepts
+      prompt: "Design some logo concepts for Qamar Robotics, a company that builds warehouse robots. Qamar means moon."
+    - title: Something unusual
+      prompt: "I want a logo for my coffee cart, Third Wave. Surprise me: nothing with a cup in a circle."
+    - title: Refine one
+      prompt: "I like concept 2. Make the curve thicker, use dark green, and give me the final as PNG and SVG."
+    - title: Quick and plain
+      prompt: "Just give me a simple monogram icon with the initials NS in dark blue."
+  tags: [logo, design, branding, images]
+network: {hosts: []}
+functions:
+  - id: logo_concepts
+    name: Show Design Concepts
+    description: >
+      Two to eight designs of your own on one numbered sheet, for the person to choose from. Each design is a title
+      and its SVG. Returns the sheet as one picture, and for each concept its number, its title and anything in its
+      SVG that was left out because this agent does not paint it.
+    level: 0
+    timeout_seconds: 120
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [designs]
+      properties:
+        name: {type: string, maxLength: 40}
+        designs:
+          type: array
+          minItems: 2
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [svg]
+            properties:
+              title: {type: string, maxLength: 60}
+              svg: &svg {type: string, minLength: 20, maxLength: 20000}
+    outputs:
+      type: object
+      required: [file, filename, concepts, count]
+      properties:
+        file: {type: string}
+        filename: {type: string}
+        count: {type: integer}
+        note: {type: string}
+        concepts:
+          type: array
+          items:
+            type: object
+            required: [concept, title]
+            properties:
+              concept: {type: integer}
+              title: {type: string}
+              left_out: {type: array, items: {type: string}}
+  - id: logo_draw
+    name: Draw a Design
+    description: >
+      One design of your own, written as SVG, painted and handed to the chat as a file. format png paints it size
+      pixels wide, on a transparent background unless background says white, dark or a hex colour; format svg hands
+      back the same drawing as a clean SVG file holding only what this agent paints. Reads path, rect, circle,
+      ellipse, line, polyline, polygon, g and text; fill, stroke, opacity, fill-rule and transform; linear and radial
+      gradients. Anything else in the SVG is left out, and the result's note names it.
+    level: 0
+    timeout_seconds: 120
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [svg]
+      properties:
+        svg: *svg
+        name: {type: string, maxLength: 40}
+        size: {type: integer, minimum: 64, maximum: 2048, default: 1024}
+        format: {type: string, enum: [png, svg], default: png}
+        background: {type: string, pattern: '^(transparent|white|dark|#[0-9A-Fa-f]{6})$', default: transparent}
+    outputs:
+      type: object
+      required: [file, filename, format, width, height, bytes, background]
+      properties:
+        file: {type: string}
+        filename: {type: string}
+        format: {type: string}
+        width: {type: integer}
+        height: {type: integer}
+        bytes: {type: integer}
+        background: {type: string}
+        note: {type: string}
+  - id: logo_options
+    name: Show Ready-Made Choices
+    description: >
+      Ready-made, needing no design: one picture with several numbered logos for a name, each a different style, shape and palette, to choose from;
+      and what each number is. count is 4, 6 or 8.
+    level: 0
+    timeout_seconds: 60
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: &name {type: string, minLength: 1, maxLength: 40}
+        initials: &initials {type: string, minLength: 1, maxLength: 3}
+        tagline: &tagline {type: string, maxLength: 60}
+        count: {type: integer, enum: [4, 6, 8], default: 6}
+    outputs:
+      type: object
+      required: [file, filename, options, count]
+      properties:
+        file: {type: string}
+        filename: {type: string}
+        count: {type: integer}
+        note: {type: string}
+        options:
+          type: array
+          items:
+            type: object
+            required: [option, style, shape, palette]
+            properties:
+              option: {type: integer}
+              style: {type: string}
+              shape: {type: string}
+              palette: {type: string}
+  - id: logo_make
+    name: Make a Ready-Made Logo
+    description: >
+      Ready-made, needing no design: one logo for a name, handed to the chat as a file. style is monogram (initials in a shape), badge (the same
+      with a ring), lockup (the mark with the name beside it, twice as wide as tall), stacked (the mark with the name
+      under it) or wordmark (the name alone, twice as wide as tall). shape is the mark's: circle, rounded, square,
+      hexagon, shield or diamond. palette is ocean, sunset, forest, royal, coral, slate, gold or mono; color and
+      accent, six-digit hex colours, take its place. initials are the mark's letters, one to three: without them,
+      the first letters of the name's words. background is transparent, white, dark or a hex colour. size is the
+      width in pixels. format is png or svg.
+    level: 0
+    timeout_seconds: 60
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: *name
+        initials: *initials
+        tagline: *tagline
+        style: {type: string, enum: [monogram, badge, lockup, stacked, wordmark], default: lockup}
+        shape: {type: string, enum: [circle, rounded, square, hexagon, shield, diamond], default: rounded}
+        palette: {type: string, enum: [ocean, sunset, forest, royal, coral, slate, gold, mono], default: ocean}
+        color: &hex {type: string, pattern: '^#[0-9A-Fa-f]{6}$'}
+        accent: *hex
+        background: {type: string, pattern: '^(transparent|white|dark|#[0-9A-Fa-f]{6})$', default: transparent}
+        size: {type: integer, minimum: 128, maximum: 2048, default: 1024}
+        format: {type: string, enum: [png, svg], default: png}
+    outputs:
+      type: object
+      required: [file, filename, format, width, height, bytes, style, shape, initials, color, accent, background]
+      properties:
+        file: {type: string}
+        filename: {type: string}
+        format: {type: string}
+        width: {type: integer}
+        height: {type: integer}
+        bytes: {type: integer}
+        style: {type: string}
+        shape: {type: string}
+        initials: {type: string}
+        palette: {type: string}
+        color: {type: string}
+        accent: {type: string}
+        background: {type: string}
+        note: {type: string}

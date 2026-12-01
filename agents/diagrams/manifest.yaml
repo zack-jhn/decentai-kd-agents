@@ -1,0 +1,314 @@
+schema: 3
+agent:
+  id: diagrams
+  name: Diagrams
+  version: "0.2.1"
+  description: >
+    Flowcharts, charts, timelines and sequence diagrams, drawn in the agent itself and handed to the chat as a
+    PNG or an SVG, or animated as a GIF: bars that grow, a line that draws itself, a flow that appears step by
+    step. You say what the diagram holds, the boxes and what points at what, or the numbers, and the agent works
+    out the layout: nothing overlaps, long arrows get a lane of their own, scales have round steps. No drawing
+    service, no key, and the same input always gives the same picture.
+  instructions: >
+    Use this agent when a picture explains better than a paragraph: a process or a decision (diagram_flow), who
+    reports to whom or how a system's parts connect (diagram_flow), numbers to compare (diagram_chart), events
+    in order (diagram_timeline), or who says what to whom in order (diagram_sequence). You give the content; the
+    agent decides every position, so never try to place things yourself. Offer a diagram when the person
+    describes steps, a structure or figures, and draw it when they ask. Keep labels short: a few words in a box,
+    a word or two on an arrow; a longer explanation goes in a node's note or in your answer. For a flow, give
+    every node an id and a label, and every arrow as from and to. Shapes carry meaning: pill for a start or an
+    end, diamond for a question whose arrows are labelled with the answers, box for a step, note for a document,
+    circle for a state or a store. Use colour sparingly, to mark a kind (green for done, red for a failure), not
+    to decorate. direction down suits a process; right suits a pipeline or a wide tree. An arrow may lead back
+    to an earlier node: loops are drawn. For a chart, choose the kind by what is being said: bar to compare
+    things, horizontal_bar when the names are long, line for change over time, area for one quantity over time,
+    stacked bars for parts that add up, pie or donut for shares of one whole and at most six or so slices. Chart
+    only numbers the person gave you, that a file or record in the chat holds, or that another agent returned:
+    never invent, estimate or round figures to make a chart look right, and say in your answer where the numbers
+    came from; put that in source when it is known. Put the unit in unit_prefix or unit_suffix, not in the
+    labels. For a timeline, each event is a date as you want it shown, a short title and, if needed, a sentence;
+    past twelve events it is drawn down the page. For a sequence, name the actors in the order they should
+    stand, left to right, then the messages in order; a reply is style dashed. Give every diagram a title that
+    says what it shows. Labels are drawn in one built-in font with Latin letters only: for another script, write
+    the labels in Latin letters or tell the person the diagram cannot carry that script yet. format png is the
+    default and right for a chat; format svg is for someone who will edit it or print it large; format gif
+    animates the same diagram, bars growing, a line drawing itself, a pie sweeping round, a flow or a timeline
+    or a sequence arriving step by step, and holds the finished picture at the end: use it when the person asks
+    for an animation or wants something to post or present, and webp for the same in a smaller file. seconds
+    sets how long the movement takes; left out, it follows how much there is to show. If a function
+    refuses, its message says what to change: fix that and call again, do not describe the picture in words
+    instead. The file a call made is handed to the person with your answer: name it, and never write a link or
+    an address for it.
+  examples:
+    - title: A process
+      prompt: "Draw our refund process: the customer asks, support checks the order, if it is under 30 days we refund, otherwise we offer store credit, and either way we email the customer."
+    - title: A chart from numbers
+      prompt: "Chart our quarterly revenue: Q1 420k, Q2 480k, Q3 455k, Q4 610k for hardware and 180k, 240k, 310k, 390k for services, in dollars."
+    - title: An organisation
+      prompt: "Make an org chart: Layla is CEO; Omar runs technology with backend, frontend and data teams; Sara runs finance; Yusuf runs operations with support and logistics."
+    - title: A timeline
+      prompt: "Make a timeline of our first year: idea in January, prototype in March, seed round in May, launch in August, first enterprise customer in October."
+    - title: A sequence
+      prompt: "Draw a sequence diagram of signing in with an emailed one-time code, between the person, the web app, the sign-in service and the email provider."
+  tags: [diagrams, charts, flowchart, visualization, images]
+network: {hosts: []}
+functions:
+  - id: diagram_flow
+    name: Draw a Flow Diagram
+    description: >
+      Boxes and arrows, laid out by the agent: a flowchart, a process, a decision tree, an organisation chart, a
+      system's parts. nodes are the boxes: each an id, a label, and if wanted a shape (box, round, pill, diamond,
+      circle, note), a color and a note, a smaller second line. edges are the arrows: each from one node's id to
+      another's, with a short label and a style (solid, dashed, dotted) if wanted. direction is down or right.
+      Up to 60 nodes and 120 edges; loops are drawn; parts that nothing joins are set side by side. format gif or webp animates it,
+      rank by rank. Returns the picture as a file, with its size and how many nodes and edges it holds.
+    level: 0
+    timeout_seconds: 300
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [nodes]
+      properties:
+        title: &title {type: string, maxLength: 120}
+        subtitle: &subtitle {type: string, maxLength: 200}
+        nodes:
+          type: array
+          minItems: 1
+          maxItems: 60
+          items:
+            type: object
+            additionalProperties: false
+            required: [id]
+            properties:
+              id: {type: string, minLength: 1, maxLength: 60}
+              label: {type: string, maxLength: 160}
+              shape: {type: string, enum: [box, round, pill, diamond, circle, note], default: box}
+              color: &tint {type: string, enum: [blue, green, orange, red, purple, teal, yellow, gray]}
+              note: {type: string, maxLength: 160}
+        edges:
+          type: array
+          maxItems: 120
+          items:
+            type: object
+            additionalProperties: false
+            required: [from, to]
+            properties:
+              from: {type: string, minLength: 1, maxLength: 60}
+              to: {type: string, minLength: 1, maxLength: 60}
+              label: {type: string, maxLength: 60}
+              style: {type: string, enum: [solid, dashed, dotted], default: solid}
+        direction: {type: string, enum: [down, right], default: down}
+        theme: &theme {type: string, enum: [light, dark], default: light}
+        format: &format {type: string, enum: [png, svg, gif, webp], default: png}
+        seconds: &seconds {type: number, minimum: 1, maximum: 12}
+        scale: &scale {type: integer, minimum: 1, maximum: 3, default: 2}
+        name: &name {type: string, maxLength: 48}
+    outputs:
+      type: object
+      required: [file, filename, format, width, height, bytes, nodes, edges]
+      properties:
+        file: &file {type: string}
+        filename: &filename {type: string}
+        format: &fmt {type: string}
+        width: &width {type: integer}
+        height: &height {type: integer}
+        bytes: &bytes {type: integer}
+        nodes: {type: integer}
+        edges: {type: integer}
+        loops_left_out: {type: integer}
+        frames: &frames {type: integer}
+        seconds: &took {type: number}
+        note: &note {type: string}
+  - id: diagram_chart
+    name: Draw a Chart
+    description: >
+      A chart from numbers. kind is bar, horizontal_bar, line, area, pie or donut. categories are the names along
+      the bottom, or of the slices; series are one to eight sets of values, each a name and one number for every
+      category, in the same order; for a single unnamed series, values alone will do. stacked true stacks the
+      bars of several series. unit_prefix and unit_suffix go round every number ($ before, % or k after).
+      values_shown true or false writes each value on its mark, or not; left out, they are written where they
+      fit. A series may name its color, as may a pie's slices in colors, in order: a colour's name or #RRGGBB.
+      x_label and y_label name the axes; source is a line of small print under the chart. Bars always start at
+      zero. Up to 40 categories for bars, 240 for lines, 12 for a pie. format gif or webp animates it: bars grow
+      and count up, lines draw, a pie sweeps round. Returns the picture as a file.
+    level: 0
+    timeout_seconds: 300
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [categories]
+      properties:
+        kind: {type: string, enum: [bar, horizontal_bar, line, area, pie, donut], default: bar}
+        title: *title
+        subtitle: *subtitle
+        categories:
+          type: array
+          minItems: 1
+          maxItems: 240
+          items: {type: string, maxLength: 60}
+        series:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [values]
+            properties:
+              name: {type: string, maxLength: 60}
+              values: &values
+                type: array
+                minItems: 1
+                maxItems: 240
+                items: {type: number}
+              color: &colour {type: string, pattern: '^(blue|green|orange|red|purple|teal|yellow|gray|#[0-9A-Fa-f]{6})$'}
+        values: *values
+        colors:
+          type: array
+          maxItems: 12
+          items: *colour
+        stacked: {type: boolean, default: false}
+        values_shown: {type: boolean}
+        unit_prefix: {type: string, maxLength: 6}
+        unit_suffix: {type: string, maxLength: 8}
+        x_label: {type: string, maxLength: 60}
+        y_label: {type: string, maxLength: 60}
+        source: &source {type: string, maxLength: 160}
+        theme: *theme
+        format: *format
+        seconds: *seconds
+        scale: *scale
+        name: *name
+    outputs:
+      type: object
+      required: [file, filename, format, width, height, bytes, kind, categories, series]
+      properties:
+        file: *file
+        filename: *filename
+        format: *fmt
+        width: *width
+        height: *height
+        bytes: *bytes
+        kind: {type: string}
+        categories: {type: integer}
+        series: {type: integer}
+        stacked: {type: boolean}
+        frames: *frames
+        seconds: *took
+        note: *note
+  - id: diagram_timeline
+    name: Draw a Timeline
+    description: >
+      Events in order along one line. Each event is a date, written as it should be shown, a title, and if wanted
+      a text of a sentence or two, a color for its dot, and done false for what is still to come, drawn as a
+      hollow dot. direction right puts the events on cards above and below a line across the page, up to twelve;
+      direction down gives each a row of its own, up to thirty. Left out, the direction follows the number of
+      events. format gif or webp brings the events in one by one. Returns the picture as a file.
+    level: 0
+    timeout_seconds: 300
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [events]
+      properties:
+        title: *title
+        subtitle: *subtitle
+        events:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              date: {type: string, maxLength: 40}
+              title: {type: string, maxLength: 90}
+              text: {type: string, maxLength: 260}
+              color: *colour
+              done: {type: boolean}
+        direction: {type: string, enum: [right, down]}
+        source: *source
+        theme: *theme
+        format: *format
+        seconds: *seconds
+        scale: *scale
+        name: *name
+    outputs:
+      type: object
+      required: [file, filename, format, width, height, bytes, events, direction]
+      properties:
+        file: *file
+        filename: *filename
+        format: *fmt
+        width: *width
+        height: *height
+        bytes: *bytes
+        events: {type: integer}
+        direction: {type: string}
+        frames: *frames
+        seconds: *took
+        note: *note
+  - id: diagram_sequence
+    name: Draw a Sequence Diagram
+    description: >
+      Who says what to whom, in order. actors are the parties, two to eight, left to right: each an id, a label
+      and if wanted a color. messages are the arrows, top to bottom, up to forty: each from one actor's id to
+      another's, with what is said as its label; style dashed marks a reply; from and to the same actor draws a
+      step it takes by itself. numbered true numbers the messages. format gif or webp brings the messages in one by one. Returns the
+      picture as a file.
+    level: 0
+    timeout_seconds: 300
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [actors, messages]
+      properties:
+        title: *title
+        subtitle: *subtitle
+        actors:
+          type: array
+          minItems: 2
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [id]
+            properties:
+              id: {type: string, minLength: 1, maxLength: 60}
+              label: {type: string, maxLength: 60}
+              color: *tint
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 40
+          items:
+            type: object
+            additionalProperties: false
+            required: [from, to]
+            properties:
+              from: {type: string, minLength: 1, maxLength: 60}
+              to: {type: string, minLength: 1, maxLength: 60}
+              label: {type: string, maxLength: 90}
+              style: {type: string, enum: [solid, dashed], default: solid}
+        numbered: {type: boolean, default: false}
+        source: *source
+        theme: *theme
+        format: *format
+        seconds: *seconds
+        scale: *scale
+        name: *name
+    outputs:
+      type: object
+      required: [file, filename, format, width, height, bytes, actors, messages]
+      properties:
+        file: *file
+        filename: *filename
+        format: *fmt
+        width: *width
+        height: *height
+        bytes: *bytes
+        actors: {type: integer}
+        messages: {type: integer}
+        frames: *frames
+        seconds: *took
+        note: *note

@@ -1,0 +1,200 @@
+schema: 3
+agent:
+  id: qr
+  name: QR Codes
+  version: "0.1.1"
+  description: >
+    QR codes that do something when scanned: open a link, join a Wi-Fi network, save a contact, start an email,
+    add an event to a calendar. Plain black and white, or designed: rounded or dotted modules, a brand colour or
+    a blend of two, a logo in the middle, a caption and a frame. Drawn in the agent itself as PNG or SVG, with no
+    service and no key, and never a code that expires or passes through someone else's server.
+  instructions: >
+    Use this agent when the person wants a QR code. Pick the function by what scanning should do: qr_make for a
+    link or any text; qr_wifi to join a network; qr_contact to save a person's details; qr_email to open a
+    draft; qr_event to add a calendar entry. For a phone call, a text message or a place on a map, use qr_make
+    with tel:+12025550143, smsto:+12025550143:the message, or geo:51.5007,-0.1246. Never invent what goes in a code:
+    use the link, the name, the number the person gave, exactly, and ask for what is missing; a code that scans
+    to the wrong address is worse than none. Give a link in full, with https://. The code holds what it is
+    given and nothing else: there is no tracking, no redirect and no expiry, and what is in a printed code cannot
+    be changed afterwards, so say so when the person may want to change the link later. Looks: style classic is
+    plain squares and reads on anything; rounded and dots are designed looks that phones read well. color is the
+    code's colour and color2, if given, blends it into a second one; background is the ground, or transparent.
+    The code must be clearly darker than its background, and the agent refuses a pairing too faint to scan.
+    logo is a picture file of the chat set in the middle, such as one the Logo agent made. caption is a short
+    line under the code, such as "Scan for the menu"; frame draws a border round code and caption, ready to
+    print. Keep what a code holds short: the more it holds, the finer its pattern and the larger it must be
+    printed; a result's note says when a code is dense. A Wi-Fi code shows the network's password to anyone who
+    scans it: say so once. Suggest the person test the code with their own phone before printing many. The file
+    is handed to the person with your answer: name it, and never write a link or an address for it.
+  examples:
+    - title: A link
+      prompt: "Make a QR code for https://thirdwave.example/menu with the caption 'Scan for the menu'."
+    - title: Guest Wi-Fi
+      prompt: "Make a QR code guests can scan to join our Wi-Fi. The network is Qamar Guest and the password is moonlight2026."
+    - title: A business card
+      prompt: "Make a contact QR code for Layla Haddad, CEO at Qamar Robotics, +1 202 555 0143, layla@qamar.example."
+    - title: Designed
+      prompt: "Make a rounded QR code for https://qamar.example in dark blue blending to purple, with a frame and the caption 'Scan me', and put the logo I attached in the middle."
+    - title: An event
+      prompt: "Make a QR code that adds our launch night to a calendar: 5 December 2026, 6pm to 9pm, at the head office."
+  tags: [qr, codes, print, design, images]
+network: {hosts: []}
+functions:
+  - id: qr_make
+    name: Make a QR Code
+    description: >
+      A QR code holding a link or any text, handed to the chat as a file. text is what a phone reads when it
+      scans the code: a link opens, tel:+number calls, smsto:+number:message writes a message, geo:lat,lng
+      shows a place; anything else is shown as text. style is classic, rounded or dots. color and color2 are
+      six-digit hex colours; background is a hex colour or transparent. logo is a picture file of the chat for
+      the middle; caption is a line under the code; frame draws a border round both. size is the width in
+      pixels; format is png or svg. Returns the file with its size, how many modules a side the code has, and
+      its error correction.
+    level: 0
+    timeout_seconds: 60
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 2000}
+        style: &style {type: string, enum: [classic, rounded, dots], default: classic}
+        color: &color {type: string, pattern: '^#[0-9A-Fa-f]{6}$', default: '#000000'}
+        color2: &color2 {type: string, pattern: '^#[0-9A-Fa-f]{6}$'}
+        background: &background {type: string, pattern: '^(transparent|#[0-9A-Fa-f]{6})$', default: '#FFFFFF'}
+        logo: &logo {type: string, maxLength: 500}
+        caption: &caption {type: string, maxLength: 60}
+        frame: &frame {type: boolean, default: false}
+        size: &size {type: integer, minimum: 256, maximum: 2048, default: 1024}
+        format: &format {type: string, enum: [png, svg], default: png}
+        name: &name {type: string, maxLength: 40}
+    outputs: &outputs
+      type: object
+      required: [file, filename, format, width, height, bytes, kind, style, modules, error_correction, holds]
+      properties:
+        file: {type: string}
+        filename: {type: string}
+        format: {type: string}
+        width: {type: integer}
+        height: {type: integer}
+        bytes: {type: integer}
+        kind: {type: string}
+        style: {type: string}
+        modules: {type: integer}
+        error_correction: {type: string}
+        holds: {type: integer}
+        note: {type: string}
+  - id: qr_wifi
+    name: Make a Wi-Fi Code
+    description: >
+      A QR code that joins a phone to a Wi-Fi network when scanned. ssid is the network's name, exactly;
+      password its password; security is WPA (the usual, and WPA2 and WPA3 too), WEP, or nopass for an open
+      network; hidden true for a network that does not announce its name. The look is set as in qr_make. Anyone
+      who scans the code can read the password.
+    level: 0
+    timeout_seconds: 60
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [ssid]
+      properties:
+        ssid: {type: string, minLength: 1, maxLength: 32}
+        password: {type: string, maxLength: 63}
+        security: {type: string, enum: [WPA, WEP, nopass]}
+        hidden: {type: boolean, default: false}
+        style: *style
+        color: *color
+        color2: *color2
+        background: *background
+        logo: *logo
+        caption: *caption
+        frame: *frame
+        size: *size
+        format: *format
+        name: *name
+    outputs: *outputs
+  - id: qr_contact
+    name: Make a Contact Code
+    description: >
+      A QR code that offers to save a contact when scanned: a digital business card. name, and at least one of
+      phone, email, url; organization, title, address and note if wanted. A phone number is best written with
+      its country code. The look is set as in qr_make.
+    level: 0
+    timeout_seconds: 60
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        phone: {type: string, maxLength: 40}
+        email: {type: string, maxLength: 160}
+        organization: {type: string, maxLength: 120}
+        title: {type: string, maxLength: 120}
+        url: {type: string, maxLength: 300}
+        address: {type: string, maxLength: 240}
+        note: {type: string, maxLength: 300}
+        style: *style
+        color: *color
+        color2: *color2
+        background: *background
+        logo: *logo
+        caption: *caption
+        frame: *frame
+        size: *size
+        format: *format
+    outputs: *outputs
+  - id: qr_email
+    name: Make an Email Code
+    description: >
+      A QR code that opens a new email when scanned, addressed to to, with a subject and a body already written
+      if given. The look is set as in qr_make.
+    level: 0
+    timeout_seconds: 60
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [to]
+      properties:
+        to: {type: string, minLength: 3, maxLength: 200}
+        subject: {type: string, maxLength: 200}
+        body: {type: string, maxLength: 600}
+        style: *style
+        color: *color
+        color2: *color2
+        background: *background
+        logo: *logo
+        caption: *caption
+        frame: *frame
+        size: *size
+        format: *format
+        name: *name
+    outputs: *outputs
+  - id: qr_event
+    name: Make an Event Code
+    description: >
+      A QR code that offers to add an event to a calendar when scanned. title; start and, if wanted, end, each
+      a date (2026-12-05) for a whole day or a date and time (2026-12-05T18:00) in the place's own time;
+      location and description if wanted. The look is set as in qr_make.
+    level: 0
+    timeout_seconds: 60
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [title, start]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 160}
+        start: {type: string, minLength: 10, maxLength: 25}
+        end: {type: string, maxLength: 25}
+        location: {type: string, maxLength: 300}
+        description: {type: string, maxLength: 300}
+        style: *style
+        color: *color
+        color2: *color2
+        background: *background
+        logo: *logo
+        caption: *caption
+        frame: *frame
+        size: *size
+        format: *format
+    outputs: *outputs

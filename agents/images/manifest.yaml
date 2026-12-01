@@ -1,0 +1,269 @@
+schema: 3
+agent:
+  id: images
+  name: Images
+  version: "0.1.0"
+  description: >
+    Makes a picture from a description, changes a picture you hand it by describing the change, and resizes or
+    converts pictures. Making a picture works with no key at all, through a free service with a small allowance;
+    an OpenAI, Google or FLUX key gives better pictures, more of them, and changing a picture. Every picture is
+    handed to the chat as a file.
+  instructions: >
+    Use this agent when the person wants a picture made, a picture changed, or a picture resized or converted. Start
+    with image_status when you do not know which providers have a key. image_generate makes a picture from a prompt:
+    write the prompt as a full description of what is in the picture, its style, its light and its framing, in the
+    person's own terms; do not add things they did not ask for. Choose shape from what the picture is for (square,
+    landscape, portrait, wide for a banner or a slide, tall for a phone screen) and say which you chose. Use quality
+    draft to try an idea and high only when the person asks for the best: a provider with a key bills each picture,
+    so make one unless more are asked for, and do not make the same picture again when one was already made.
+    image_edit changes pictures the person handed to the chat, and needs a provider key: say what to change and what
+    to keep. image_inspect and image_convert run in the agent itself, cost nothing, and send the picture nowhere. A
+    picture a provider's content rules refuse comes back as refused: tell the person so, and do not reword the
+    request to get past the refusal. Do not ask for a picture of a real, named person, and do not ask for a picture
+    that copies a named artwork, character or logo. When a function answers that no key is kept, tell the person
+    which provider it named and offer image_connect; never ask them to paste a key into the chat. The files a call
+    made are handed to the person with your answer: name them, and never write a link or an address for one. When a
+    result has a note, pass on what it says. When the free service says it is busy, say so and offer to try again in
+    a minute.
+  examples:
+    - title: Make a picture
+      prompt: "Make a picture of a lighthouse on a rocky coast at dawn, in watercolour."
+    - title: A banner
+      prompt: "Make a wide banner for a team newsletter: a flat, simple illustration of people around a table, in blue and orange."
+    - title: Change a picture
+      prompt: "In the attached photo of the room, make the walls light green and keep everything else as it is."
+    - title: Resize for the web
+      prompt: "Make the attached picture at most 1200 pixels wide and give it to me as a JPEG."
+    - title: What a picture is
+      prompt: "What size and format is the attached picture?"
+  tags: [images, pictures, design, creative]
+network:
+  hosts: [image.pollinations.ai, api.openai.com, generativelanguage.googleapis.com, api.bfl.ai, '*.bfl.ai']
+resources:
+  secrets:
+    - id: openai
+      label: OpenAI API key
+      description: >
+        A key from platform.openai.com. Makes and changes pictures with OpenAI's image models. OpenAI bills the
+        account for each picture. model is optional: the image model to use when a call names none. api_base_url is
+        for tests only.
+      binding: {cardinality: one, required: false}
+      fields:
+        - {name: api_key, label: API Key, type: secret, storage: values, required: true}
+        - {name: model, label: Model (optional), type: string, storage: keys, required: false}
+        - {name: api_base_url, label: API Base URL (tests only), type: string, storage: keys, required: false}
+    - id: google
+      label: Google Gemini API key
+      description: >
+        A key from aistudio.google.com. Makes and changes pictures with Gemini's image models. Google bills the
+        account for each picture. model is optional: the image model to use when a call names none. api_base_url is
+        for tests only.
+      binding: {cardinality: one, required: false}
+      fields:
+        - {name: api_key, label: API Key, type: secret, storage: values, required: true}
+        - {name: model, label: Model (optional), type: string, storage: keys, required: false}
+        - {name: api_base_url, label: API Base URL (tests only), type: string, storage: keys, required: false}
+    - id: flux
+      label: Black Forest Labs (FLUX) API key
+      description: >
+        A key from dashboard.bfl.ai. Makes and changes pictures with the FLUX models. Black Forest Labs bills the
+        account in credits for each picture. model is optional: the model's endpoint name to use when a call names
+        none. api_base_url is for tests only.
+      binding: {cardinality: one, required: false}
+      fields:
+        - {name: api_key, label: API Key, type: secret, storage: values, required: true}
+        - {name: model, label: Model (optional), type: string, storage: keys, required: false}
+        - {name: api_base_url, label: API Base URL (tests only), type: string, storage: keys, required: false}
+functions:
+  - id: image_status
+    name: Provider Status
+    description: >
+      Which providers have a key kept, and what each function can do right now. Reads no key and calls no provider:
+      it costs nothing.
+    level: 0
+    timeout_seconds: 30
+    calls: ['record.list:openai', 'record.list:google', 'record.list:flux']
+    inputs: {type: object, additionalProperties: false, properties: {}}
+    outputs:
+      type: object
+      required: [providers, functions]
+      properties:
+        providers:
+          type: array
+          items:
+            type: object
+            required: [provider, key_kept, needs_key, makes, changes]
+            properties:
+              provider: {type: string}
+              key_kept: {type: boolean}
+              needs_key: {type: boolean}
+              makes: {type: boolean}
+              changes: {type: boolean}
+        functions:
+          type: array
+          items:
+            type: object
+            required: [function, ready, with]
+            properties:
+              function: {type: string}
+              ready: {type: boolean}
+              with: {type: array, items: {type: string}}
+  - id: image_connect
+    name: Add a Provider Key
+    description: >
+      Ask the person for one provider's API key, on the platform's own form: the key is never typed in the chat, and
+      this agent never sees it typed. Does nothing when that provider's key is kept already.
+    level: 1
+    timeout_seconds: 60
+    calls: ['record.list:openai', 'record.list:google', 'record.list:flux', 'record.create:openai',
+            'record.create:google', 'record.create:flux']
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [provider]
+      properties:
+        provider: {type: string, enum: [openai, google, flux]}
+    outputs:
+      type: object
+      required: [provider, key_kept, added]
+      properties:
+        provider: {type: string}
+        key_kept: {type: boolean}
+        added: {type: boolean}
+        note: {type: string}
+  - id: image_generate
+    name: Make a Picture
+    description: >
+      Make a picture from a prompt and hand it to the chat as a file. provider auto uses the providers whose key is
+      kept, one after another, and the free service when none is kept; free needs no key, makes one picture to a
+      request and allows about one request in fifteen seconds. shape is square, landscape (3:2), portrait (2:3),
+      wide (16:9) or tall (9:16). quality is draft (quick and cheap), standard or high. count is how many pictures,
+      1 to 4. seed makes a picture again where the provider takes one (FLUX and the free service). transparent asks
+      for a see-through background (OpenAI only, png or webp). model names one provider's model, with provider.
+      Returns each picture's file, size and format, the provider and model that made it, and any provider passed
+      over with why.
+    level: 1
+    timeout_seconds: 600
+    calls: &making ['record.list:openai', 'record.list:google', 'record.list:flux', 'record.read:openai',
+                    'record.read:google', 'record.read:flux']
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [prompt]
+      properties:
+        prompt: {type: string, minLength: 1, maxLength: 4000}
+        provider: {type: string, enum: [auto, free, google, openai, flux], default: auto}
+        shape: {type: string, enum: [square, landscape, portrait, wide, tall], default: square}
+        quality: &quality {type: string, enum: [draft, standard, high], default: standard}
+        count: {type: integer, minimum: 1, maximum: 4, default: 1}
+        seed: {type: integer, minimum: 0, maximum: 2147483647}
+        format: &format {type: string, enum: [png, jpeg, webp], default: png}
+        transparent: {type: boolean, default: false}
+        model: &model {type: string, minLength: 1, maxLength: 80, pattern: '^[A-Za-z0-9._\-]+$'}
+    outputs: &made
+      type: object
+      required: [images, count, provider, model]
+      properties:
+        images:
+          type: array
+          items:
+            type: object
+            required: [file, filename, format, width, height, bytes]
+            properties:
+              file: {type: string}
+              filename: {type: string}
+              format: {type: string}
+              width: {type: integer}
+              height: {type: integer}
+              bytes: {type: integer}
+        count: {type: integer}
+        provider: {type: string}
+        model: {type: string}
+        seed: {type: integer}
+        note: {type: string}
+        tried:
+          type: array
+          items:
+            type: object
+            required: [provider, kind, problem]
+            properties: {provider: {type: string}, kind: {type: string}, problem: {type: string}}
+  - id: image_edit
+    name: Change a Picture
+    description: >
+      Change pictures the person handed to the chat, as the prompt says, and hand the result to the chat as a file.
+      images are one to four files of the chat: the first is the picture to change, the others are pictures to take
+      things from. Needs an OpenAI, Google or FLUX key: the free service changes nothing. A picture is sent to the
+      provider no larger than 2048 pixels on its longer side, and without its metadata.
+    level: 1
+    timeout_seconds: 600
+    calls: *making
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [prompt, images]
+      properties:
+        prompt: {type: string, minLength: 1, maxLength: 4000}
+        images: {type: array, minItems: 1, maxItems: 4, items: {type: string, minLength: 1, maxLength: 500}}
+        provider: {type: string, enum: [auto, google, openai, flux], default: auto}
+        quality: *quality
+        format: *format
+        model: *model
+    outputs: *made
+  - id: image_inspect
+    name: Look at a Picture
+    description: >
+      A picture of the chat's: its format, its width and height in pixels, its size in bytes, and whether any of it
+      is transparent or animated. Runs in the agent itself: the picture is sent nowhere.
+    level: 0
+    timeout_seconds: 60
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [image]
+      properties:
+        image: {type: string, minLength: 1, maxLength: 500}
+    outputs:
+      type: object
+      required: [format, width, height, bytes, megapixels, transparent, animated]
+      properties:
+        format: {type: string}
+        width: {type: integer}
+        height: {type: integer}
+        bytes: {type: integer}
+        megapixels: {type: number}
+        transparent: {type: boolean}
+        animated: {type: boolean}
+  - id: image_convert
+    name: Resize or Convert a Picture
+    description: >
+      A picture of the chat's in another format, or no wider than max_width and no taller than max_height, its
+      shape kept and never enlarged; handed to the chat as a new file. quality is for jpeg and webp, 1 to 100. The
+      new file carries none of the picture's metadata (no camera, place or author fields). Runs in the agent
+      itself: the picture is sent nowhere.
+    level: 0
+    timeout_seconds: 120
+    inputs:
+      type: object
+      additionalProperties: false
+      required: [image]
+      properties:
+        image: {type: string, minLength: 1, maxLength: 500}
+        format: {type: string, enum: [png, jpeg, webp]}
+        max_width: {type: integer, minimum: 16, maximum: 8192}
+        max_height: {type: integer, minimum: 16, maximum: 8192}
+        quality: {type: integer, minimum: 1, maximum: 100, default: 90}
+    outputs:
+      type: object
+      required: [file, filename, format, width, height, bytes, was]
+      properties:
+        file: {type: string}
+        filename: {type: string}
+        format: {type: string}
+        width: {type: integer}
+        height: {type: integer}
+        bytes: {type: integer}
+        note: {type: string}
+        was:
+          type: object
+          required: [format, width, height, bytes]
+          properties: {format: {type: string}, width: {type: integer}, height: {type: integer}, bytes: {type: integer}}
